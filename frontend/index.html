@@ -381,7 +381,127 @@
         flex-wrap: wrap;
       }
     }
+
+    /* Tab Navigation */
+    .tab-nav {
+      display: flex;
+      gap: 0;
+      margin-bottom: 2rem;
+      border-bottom: 2px solid transparent;
+    }
+
+    .tab-btn {
+      padding: 0.6rem 2rem;
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 1.1rem;
+      border: none;
+      background: transparent;
+      color: var(--border-dark);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      border-bottom: 3px solid transparent;
+      margin-bottom: -2px;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+      background: transparent;
+    }
+
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--border-dark);
+      background: transparent;
+    }
+
+    /* View containers */
+    .kanban-view, .dashboard-view {
+      display: block;
+    }
+
+    .kanban-view.hidden, .dashboard-view.hidden {
+      display: none;
+    }
+
+    /* Dashboard styles */
+    .dashboard-summary {
+      display: flex;
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+    }
+
+    .stat-card {
+      background: var(--card-bg);
+      border: 2px solid var(--border);
+      border-radius: 4px;
+      padding: 1.25rem 1.5rem;
+      flex: 1;
+      min-width: 150px;
+      text-align: center;
+    }
+
+    .stat-card .stat-value {
+      font-size: 2.25rem;
+      font-family: Georgia, 'Times New Roman', serif;
+      font-weight: 400;
+      color: var(--primary);
+    }
+
+    .stat-card .stat-label {
+      font-size: 0.8rem;
+      color: var(--border-dark);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-top: 0.25rem;
+    }
+
+    .project-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .project-card {
+      background: var(--card-bg);
+      border: 2px solid var(--border);
+      border-radius: 4px;
+      padding: 1.5rem;
+    }
+
+    .project-card h3 {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 1.2rem;
+      font-weight: 400;
+      margin-bottom: 0.4rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .project-card .project-total {
+      font-size: 0.85rem;
+      color: var(--border-dark);
+      margin-bottom: 0.75rem;
+    }
+
+    .charts-row {
+      display: flex;
+      gap: 1rem;
+      margin-top: 0.5rem;
+    }
+
+    .chart-container {
+      flex: 1;
+      min-width: 140px;
+      max-height: 180px;
+    }
+
+    .chart-container canvas {
+      width: 100% !important;
+      height: auto !important;
+    }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
   <div class="container">
@@ -396,9 +516,43 @@
       </div>
     </header>
 
+    <!-- Tab Navigation -->
+    <div class="tab-nav">
+      <button class="tab-btn active" data-view="kanban" onclick="switchView('kanban')">看板视图</button>
+      <button class="tab-btn" data-view="dashboard" onclick="switchView('dashboard')">汇总视图</button>
+    </div>
+
     <div id="errorContainer"></div>
 
-    <div class="board" id="board"></div>
+    <!-- Kanban View -->
+    <div id="kanban-view">
+      <div class="board" id="board"></div>
+    </div>
+
+    <!-- Dashboard View -->
+    <div id="dashboard-view" style="display:none;">
+      <div class="dashboard-summary" id="dashboardSummary">
+        <div class="stat-card">
+          <div class="stat-value" id="statTotalProjects">0</div>
+          <div class="stat-label">Total Projects</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statTotalTasks">0</div>
+          <div class="stat-label">Total Tasks</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statActiveProjects">0</div>
+          <div class="stat-label">Active Projects</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statCompletedTasks">0</div>
+          <div class="stat-label">Completed Tasks</div>
+        </div>
+      </div>
+      <div class="project-grid" id="projectGrid">
+        <!-- Project cards rendered by JS -->
+      </div>
+    </div>
   </div>
 
   <div class="modal-overlay" id="projectModal">
@@ -806,6 +960,156 @@
       }
       closeTaskModal();
     });
+
+    // ── Dashboard / View Switching ──
+
+    function switchView(viewName) {
+      const kanbanView = document.getElementById('kanban-view');
+      const dashboardView = document.getElementById('dashboard-view');
+      const tabBtns = document.querySelectorAll('.tab-btn');
+
+      if (viewName === 'kanban') {
+        kanbanView.style.display = 'block';
+        dashboardView.style.display = 'none';
+        tabBtns.forEach(b => b.classList.toggle('active', b.dataset.view === 'kanban'));
+      } else {
+        kanbanView.style.display = 'none';
+        dashboardView.style.display = 'block';
+        tabBtns.forEach(b => b.classList.toggle('active', b.dataset.view === 'dashboard'));
+        loadDashboard();
+      }
+    }
+
+    async function loadDashboard() {
+      try {
+        const data = await apiCall('/stats/projects');
+        renderDashboard(data);
+      } catch (error) {
+        showError('Failed to load dashboard data: ' + error.message);
+        document.getElementById('projectGrid').innerHTML = '<div class="empty-state">Unable to load dashboard data</div>';
+      }
+    }
+
+    function renderDashboard(data) {
+      const summary = data.summary || {};
+      const projects = data.projects || [];
+
+      document.getElementById('statTotalProjects').textContent = summary.total_projects ?? projects.length;
+      document.getElementById('statTotalTasks').textContent = summary.total_tasks ?? projects.reduce((a, p) => a + p.task_count, 0);
+      document.getElementById('statActiveProjects').textContent = summary.active_projects ?? 0;
+      document.getElementById('statCompletedTasks').textContent = summary.completed_tasks ?? 0;
+
+      const grid = document.getElementById('projectGrid');
+      if (projects.length === 0) {
+        grid.innerHTML = '<div class="empty-state">No projects found</div>';
+        return;
+      }
+
+      grid.innerHTML = projects.map((project, idx) => {
+        const idBase = 'proj-' + (project.id || idx);
+        const statusesCount = project.statuses_distribution || project.status_count || {};
+        const priorityCount = project.priority_distribution || project.priority_count || {};
+
+        const statusLabels = Object.keys(statusesCount);
+        const statusValues = Object.values(statusesCount);
+        const statusColors = statusLabels.map(l => statusColor(l));
+
+        const prioLabels = Object.keys(priorityCount);
+        const prioValues = Object.values(priorityCount);
+
+        return `
+          <div class="project-card">
+            <h3>${escapeHtml(project.name || 'Project ' + (project.id || idx))}</h3>
+            <div class="project-total">${summary.total_tasks ?? 0} tasks &middot; ${project.status || 'Active'}</div>
+            <div class="charts-row">
+              <div class="chart-container">
+                <canvas id="${idBase}_status_chart"></canvas>
+              </div>
+              <div class="chart-container">
+                <canvas id="${idBase}_priority_chart"></canvas>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Render charts after DOM update
+      requestAnimationFrame(() => {
+        projects.forEach((project, idx) => {
+          const idBase = 'proj-' + (project.id || idx);
+          const statusCtx = document.getElementById(idBase + '_status_chart');
+          const prioCtx = document.getElementById(idBase + '_priority_chart');
+
+          if (statusCtx) {
+            const statusData = project.statuses_distribution || project.status_count || {};
+            const sLabels = Object.keys(statusData);
+            const sValues = Object.values(statusData);
+            const sColors = sLabels.map(l => statusColor(l));
+
+            if (sLabels.length > 0) {
+              new Chart(statusCtx.getContext('2d'), {
+                type: 'pie',
+                data: {
+                  labels: sLabels,
+                  datasets: [{ data: sValues, backgroundColor: sColors, borderWidth: 1 }]
+                },
+                options: {
+                  responsive: true,
+                  plugins: {
+                    legend: { display: true, position: 'bottom', labels: { boxWidth: 10, padding: 6, font: { size: 10 } } }
+                  }
+                }
+              });
+              statusCtx.title = 'Status - ' + (project.name || '');
+            }
+          }
+
+          if (prioCtx) {
+            const prioData = project.priority_distribution || project.priority_count || {};
+            const pLabels = Object.keys(prioData);
+            const pValues = Object.values(prioData);
+            const pColors = pLabels.map(l => {
+              const map = { urgent: '#c62828', high: '#e65100', medium: '#f57f17', low: '#2e7d32' };
+              return map[l.toLowerCase()] || '#888';
+            });
+
+            if (pLabels.length > 0) {
+              new Chart(prioCtx.getContext('2d'), {
+                type: 'bar',
+                data: {
+                  labels: pLabels,
+                  datasets: [{ data: pValues, backgroundColor: pColors, borderWidth: 0 }]
+                },
+                options: {
+                  responsive: true,
+                  indexAxis: 'y',
+                  plugins: { legend: { display: false } },
+                  scales: {
+                    x: { ticks: { font: { size: 10 } }, grid: { display: false } },
+                    y: { ticks: { font: { size: 10 } }, grid: { display: false } }
+                  }
+                }
+              });
+              prioCtx.title = 'Priority - ' + (project.name || '');
+            }
+          }
+        });
+      });
+    }
+
+    function statusColor(name) {
+      for (const s of statuses) {
+        if (s.name === name) return stateColors[name];
+      }
+      const hue = str => {
+        let h = 0;
+        for (let i = 0; i < str.length; i++) {
+          h = str.charCodeAt(i) + ((h << 5) - h);
+        }
+        return `hsl(${Math.abs(h % 360)}, 60%, 60%)`;
+      };
+      return hue(name);
+    }
 
     loadProjects();
   </script>
